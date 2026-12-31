@@ -83,6 +83,57 @@ already has.
 A copy of this repository uses its owner's `plugin-api-data`, so a fork with its
 own keys runs on its own data and can't touch napari's.
 
+## Setting up the keys
+
+This is only needed once, or to replace a key. You need to be an admin of the napari
+organization on GitHub, an owner of the Google project `napari`, and a Super
+Administrator of napari's Cloudflare account.
+
+**The deploy key.** Make a key pair without a passphrase, in Bash:
+
+```bash
+ssh-keygen -t ed25519 -N "" -C "plugin-api update job" -f deploy-key
+gh repo deploy-key add deploy-key.pub -R napari/plugin-api-data --allow-write --title "plugin-api update job"
+gh secret set DATA_DEPLOY_KEY -R napari/plugin-api < deploy-key
+rm deploy-key deploy-key.pub
+```
+
+**Google.** In the project `napari`, following
+[Google's guide](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines):
+
+1. Enable the IAM Service Account Credentials API and the Security Token Service API.
+2. Create the service account `plugin-api-update` with only the role BigQuery Job User.
+   Don't make a key for it.
+3. Under Workload Identity Federation, create the pool `github`, with an OpenID Connect
+   provider `plugin-api`:
+   - Issuer: `https://token.actions.githubusercontent.com`, with the default audience
+   - Mappings: `google.subject` is `assertion.sub`, and `attribute.repository` is
+     `assertion.repository`
+   - Condition: `assertion.repository_id == '1465033892'`, which is this repository
+4. On the pool, grant access to `plugin-api-update` where `repository` is
+   `napari/plugin-api`.
+5. Tell this repository where to sign in, with the project number from the project's
+   settings page (digits only, not the name `napari`):
+
+   ```bash
+   gh variable set GCP_WORKLOAD_IDENTITY_PROVIDER -R napari/plugin-api -b "projects/<project number>/locations/global/workloadIdentityPools/github/providers/plugin-api"
+   gh variable set GCP_SERVICE_ACCOUNT -R napari/plugin-api -b "plugin-api-update@napari.iam.gserviceaccount.com"
+   ```
+
+**Cloudflare.** Create an
+[account API token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/)
+from the template "Edit Cloudflare Workers". It belongs to napari's account, so it keeps
+working when the person who made it leaves. The account ID is on the Workers & Pages page,
+under "Account details". Each command asks for the value:
+
+```bash
+gh secret set CLOUDFLARE_API_TOKEN -R napari/plugin-api
+gh secret set CLOUDFLARE_ACCOUNT_ID -R napari/plugin-api
+```
+
+To test them, start the update job by hand from a branch. That tries Google and reads the
+data repository, but only `main` saves and deploys.
+
 ## When it fails
 
 | What you see | What to do |
